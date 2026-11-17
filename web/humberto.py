@@ -655,9 +655,13 @@ async def runner_ipc_avisado(request: Request):
     if not re.fullmatch(r"(cochera-)?\d{6}", periodo):
         return JSONResponse(status_code=400, content={"error": "período inválido"})
     async with httpx.AsyncClient(timeout=15) as c:
-        await c.post(f"{SUPABASE_URL}/rest/v1/humberto_avisos?on_conflict=periodo", json={"periodo": periodo},
-                     headers=_sb({"Content-Type": "application/json",
-                                  "Prefer": "resolution=ignore-duplicates,return=minimal"}))
+        r = await c.post(f"{SUPABASE_URL}/rest/v1/humberto_avisos?on_conflict=periodo", json={"periodo": periodo},
+                         headers=_sb({"Content-Type": "application/json",
+                                      "Prefer": "resolution=ignore-duplicates,return=minimal"}))
+    # Si la marca no se guarda, el mail sale de nuevo todos los días (nov-2026: un check de la tabla
+    # rechazaba "cochera-YYYYMM" y acá se devolvía ok igual). Que falle a la vista en el workflow.
+    if r.status_code >= 300:
+        return JSONResponse(status_code=502, content={"error": f"no se pudo marcar: {r.text[:200]}"})
     return {"ok": True}
 
 
