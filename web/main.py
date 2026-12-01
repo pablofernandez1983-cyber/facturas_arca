@@ -387,7 +387,10 @@ async def runner_alquiler_facturas(request: Request):
         if not re.fullmatch(r"\d{4}-\d{2}", mes):
             return JSONResponse(status_code=400, content={"error": "mes inválido"})
         ultimo = calendar.monthrange(int(mes[:4]), int(mes[5:]))[1]
-        filtro = f"tipo=eq.{tipo}&emitida=eq.false&fecha_cbte=gte.{mes}-01&fecha_cbte=lte.{mes}-{ultimo:02d}"
+        filtro = f"tipo=eq.{tipo}&fecha_cbte=gte.{mes}-01&fecha_cbte=lte.{mes}-{ultimo:02d}"
+    # Nunca devolver ya emitidas (los reintentos automáticos piden los mismos ids) ni las "para verificar"
+    # (ARCA no contestó después de confirmar: puede que hayan salido; decide Pablo desde la app).
+    filtro += "&emitida=eq.false&verificar=eq.false"
     async with httpx.AsyncClient(timeout=15) as client:
         r = await client.get(f"{SUPABASE_URL}/rest/v1/facturas?select=*&{filtro}&order=id.asc", headers=_sb_headers())
     if not r.is_success:
@@ -404,6 +407,39 @@ async def runner_alquiler_emitida(request: Request):
     async with httpx.AsyncClient(timeout=15) as client:
         r = await client.patch(f"{SUPABASE_URL}/rest/v1/facturas?id=eq.{int(body['id'])}",
                                json={"emitida": True, "emitida_at": datetime.now(timezone.utc).isoformat()},
+                               headers=_sb_headers({"Content-Type": "application/json", "Prefer": "return=minimal"}))
+    if not r.is_success:
+        return JSONResponse(status_code=502, content={"error": r.text[:200]})
+    return {"ok": True}
+
+
+@app.post("/runner/alquiler/en_duda")
+async def runner_alquiler_en_duda(request: Request):
+    """ARCA no contestó después de confirmar: no se sabe si salió. Queda bloqueada hasta que Pablo decida."""
+    if not _runner_ok(request):
+        return JSONResponse(status_code=401, content={"error": "token"})
+    body = await request.json()
+    async with httpx.AsyncClient(timeout=15) as client:
+        r = await client.patch(f"{SUPABASE_URL}/rest/v1/facturas?id=eq.{int(body['id'])}",
+                               json={"verificar": True},
+                               headers=_sb_headers({"Content-Type": "application/json", "Prefer": "return=minimal"}))
+    if not r.is_success:
+        return JSONResponse(status_code=502, content={"error": r.text[:200]})
+    return {"ok": True}
+
+
+@app.post("/api/factura/{factura_id}/verificada")
+async def factura_verificada(factura_id: int, request: Request):
+    """Pablo miró en ARCA una factura 'para verificar'. Body: {"salio": true|false}.
+    salio=true → queda emitida; salio=false → vuelve a pendiente para emitirla de nuevo."""
+    body = await request.json()
+    from datetime import datetime, timezone
+    datos = {"verificar": False}
+    if body.get("salio"):
+        datos.update({"emitida": True, "emitida_at": datetime.now(timezone.utc).isoformat()})
+    async with httpx.AsyncClient(timeout=15) as client:
+        r = await client.patch(f"{SUPABASE_URL}/rest/v1/facturas?id=eq.{factura_id}&verificar=eq.true",
+                               json=datos,
                                headers=_sb_headers({"Content-Type": "application/json", "Prefer": "return=minimal"}))
     if not r.is_success:
         return JSONResponse(status_code=502, content={"error": r.text[:200]})

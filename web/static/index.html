@@ -70,6 +70,13 @@
   .badge { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 20px; }
   .badge.e { background: #d1fae5; color: #065f46; }
   .badge.p { background: #fff3cd; color: #92400e; }
+  .badge.v { background: #fee2e2; color: #991b1b; }
+  .factura.ver { border-color: #fca5a5; background: #fff7f7; cursor: default; }
+  .ver-box { margin-top: 6px; font-size: 12px; color: #991b1b; }
+  .ver-btns { display: flex; gap: 6px; margin-top: 6px; }
+  .ver-btns button { flex: 1; border: 0; border-radius: 8px; padding: 7px 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .ver-btns .si { background: #16a34a; color: #fff; }
+  .ver-btns .no { background: #e5e7eb; color: #111827; }
 
   .sec-tit-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
   .btn-selall { font-size: 11px; font-weight: 600; color: var(--primary);
@@ -691,7 +698,23 @@ async function cargar() {
   render();
 }
 
+// Una factura "para verificar" (ARCA no contestó después de confirmar) no se puede elegir hasta decidir.
+const elegible = f => !f.emitida && !f.verificar;
+
+async function verificada(id, salio) {
+  const msg = salio
+    ? "¿Confirmás que la encontraste en ARCA? Queda como emitida."
+    : "¿Seguro que NO está en ARCA? Vuelve a pendiente y se puede emitir de nuevo.";
+  if (!confirm(msg)) return;
+  const r = await api(`/api/factura/${id}/verificada`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ salio }),
+  });
+  if (!r.ok) { alert("No se pudo guardar"); return; }
+  cargar();
+}
+
 function render() {
+  todas.filter(f => !elegible(f)).forEach(f => sel.delete(String(f.id)));
   const pend = todas.filter(f => !f.emitida).length;
   const emit = todas.filter(f =>  f.emitida).length;
   document.getElementById("cp").textContent = pend;
@@ -714,7 +737,7 @@ function render() {
   let h = "";
   for (const tipo of ["MAMA","PAPA"]) {
     if (!grupos[tipo]) continue;
-    const pendTipo = grupos[tipo].filter(f => !f.emitida).map(f => String(f.id));
+    const pendTipo = grupos[tipo].filter(elegible).map(f => String(f.id));
     h += `<div class="seccion">
       <div class="sec-tit-row">
         <div class="sec-tit">${NOMBRE_TIPO[tipo] || tipo}</div>
@@ -725,8 +748,9 @@ function render() {
       const s = sel.has(k);
       const p = parseFloat(String(f.precio).replace(",",".")) || 0;
       const pf = p.toLocaleString("es-AR",{style:"currency",currency:"ARS",minimumFractionDigits:0});
-      h += `<div class="factura ${f.emitida?"emi":""} ${s?"sel":""}" id="c${k}"
-                 onclick="${f.emitida?"":"toggle('"+k+"')"}">
+      const ver = f.verificar && !f.emitida;
+      h += `<div class="factura ${f.emitida?"emi":""} ${ver?"ver":""} ${s?"sel":""}" id="c${k}"
+                 onclick="${elegible(f)?"toggle('"+k+"')":""}">
         <div class="chk"><svg width="11" height="9" viewBox="0 0 12 10" fill="none">
           <path d="M1 5l3.5 3.5L11 1" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg></div>
         <div class="fi">
@@ -735,10 +759,15 @@ function render() {
           <div class="fd-row">
             <span class="fd">${esc(f.detalle)}</span>
             <span class="ff">· ${esc(f.fecha_cbte||"")}</span>
-            <span class="badge ${f.emitida?"e":"p"}">${f.emitida?"✓":"●"}</span>
+            <span class="badge ${f.emitida?"e":ver?"v":"p"}">${f.emitida?"✓":ver?"⚠ verificar":"●"}</span>
           </div>
+          ${ver ? `<div class="ver-box">ARCA no contestó después de confirmarla: fijate en ARCA si salió.
+            <div class="ver-btns">
+              <button class="si" onclick="event.stopPropagation();verificada(${f.id}, true)">Salió</button>
+              <button class="no" onclick="event.stopPropagation();verificada(${f.id}, false)">No salió, reintentar</button>
+            </div></div>` : ""}
         </div>
-        ${f.emitida?"":
+        ${(f.emitida || ver)?"":
           `<button class="btn-edit" onclick="event.stopPropagation();editarFactura('${k}')" title="Editar">✏️</button>`
         }</div>`;
     });
@@ -755,7 +784,7 @@ function toggle(k) {
 }
 
 function selAllPendientes() {
-  const ids = todas.filter(f => !f.emitida).map(f => String(f.id));
+  const ids = todas.filter(elegible).map(f => String(f.id));
   const todosSeleccionados = ids.every(k => sel.has(k));
   ids.forEach(k => {
     if (todosSeleccionados) { sel.delete(k); document.getElementById("c"+k)?.classList.remove("sel"); }
@@ -765,7 +794,7 @@ function selAllPendientes() {
 }
 
 function selAll(tipo) {
-  const ids = todas.filter(f => !f.emitida && f.tipo === tipo).map(f => String(f.id));
+  const ids = todas.filter(f => elegible(f) && f.tipo === tipo).map(f => String(f.id));
   const todosSeleccionados = ids.every(k => sel.has(k));
   ids.forEach(k => {
     if (todosSeleccionados) { sel.delete(k); document.getElementById("c"+k)?.classList.remove("sel"); }
