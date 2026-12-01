@@ -141,9 +141,20 @@ async def facturas_del_mes(desde: str, hasta: str):
             f"&order=tipo.asc,fecha_cbte.asc",
             headers=_sb_headers(),
         )
-    if not resp.is_success:
-        return JSONResponse(status_code=resp.status_code, content={"error": resp.text})
-    return resp.json()
+        if not resp.is_success:
+            return JSONResponse(status_code=resp.status_code, content={"error": resp.text})
+        # Nombre de cada inquilino (tabla inquilinos: cuit -> nombre). Si falla, la lista sale igual sin nombres.
+        nombres = {}
+        try:
+            r2 = await client.get(f"{SUPABASE_URL}/rest/v1/inquilinos?select=cuit,nombre", headers=_sb_headers())
+            if r2.is_success:
+                nombres = {x["cuit"]: x["nombre"] for x in r2.json()}
+        except Exception:
+            pass
+    facturas = resp.json()
+    for f in facturas:
+        f["nombre"] = nombres.get(str(f.get("doc_receptor") or "").strip(), "")
+    return facturas
 
 
 @app.post("/api/emitir")

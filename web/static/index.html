@@ -61,6 +61,7 @@
   .fi { flex: 1; min-width: 0; }
   .ft { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .fr { font-weight: 700; font-size: 14px; }
+  .fcuit { font-size: 11px; color: var(--sub); margin-top: 1px; }
   .fp { font-weight: 800; font-size: 14px; color: var(--primary); white-space: nowrap; }
   .fd { font-size: 12px; color: var(--sub); margin-top: 1px;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -729,7 +730,8 @@ function render() {
         <div class="chk"><svg width="11" height="9" viewBox="0 0 12 10" fill="none">
           <path d="M1 5l3.5 3.5L11 1" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg></div>
         <div class="fi">
-          <div class="ft"><span class="fr">${esc(f.doc_receptor)}</span><span class="fp">${pf}</span></div>
+          <div class="ft"><span class="fr">${esc(f.nombre || f.doc_receptor)}</span><span class="fp">${pf}</span></div>
+          ${f.nombre ? `<div class="fcuit">CUIT ${esc(f.doc_receptor)}</div>` : ""}
           <div class="fd-row">
             <span class="fd">${esc(f.detalle)}</span>
             <span class="ff">· ${esc(f.fecha_cbte||"")}</span>
@@ -784,7 +786,8 @@ function abrirModal() {
   let tot = 0;
   const li = lista.map(f => {
     const p = parseFloat(String(f.precio).replace(",",".")) || 0; tot += p;
-    return `<li><div><div class="lmr">${esc(f.doc_receptor)}</div>
+    return `<li><div><div class="lmr">${esc(f.nombre || f.doc_receptor)}</div>
+      ${f.nombre ? `<div class="lmd">CUIT ${esc(f.doc_receptor)}</div>` : ""}
       <div class="lmd">${esc(f.detalle.slice(0,50))}</div></div>
       <div style="text-align:right"><div class="lmp">$${p.toLocaleString("es-AR")}</div>
       <div class="lmt">${f.tipo}</div></div></li>`;
