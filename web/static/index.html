@@ -1419,6 +1419,9 @@ function hbContrato() {
   let h = hbAviso() + hbUnContrato("Contrato", d.contrato, d.ajustes, d.ajuste_vigente, d.valor_vigente);
   if (d.cochera) h += hbUnContrato("Cochera (sin factura)", d.cochera.contrato, d.cochera.ajustes,
                                    d.cochera.ajuste_vigente, d.cochera.valor_vigente);
+  const px = d.cochera_proxima;
+  if (px) h += hbUnContrato("Cochera · contrato nuevo (sin factura)", px.contrato, px.ajustes, null,
+                            px.contrato.valor_inicial);
   return h;
 }
 

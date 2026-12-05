@@ -45,18 +45,44 @@ CONTRATO = {
     "cada_meses": 3,
     "indice":     "IPC (INDEC) nivel general",
 }
-# Cochera del mismo edificio: mismo ajuste (IPC trimestral, misma fórmula; verificada contra los
+# Cochera Nº 8 del mismo edificio: mismo ajuste (IPC trimestral, misma fórmula; verificada contra los
 # valores de la app de alquileres de Pablo: nov-25 $95.783 … ago-26 $120.443). No se factura: solo
-# se avisa cuando sale el IPC del ajuste.
-COCHERA = {
-    "inmueble":   "Cochera Humberto Primo 2031",
-    "inquilino":  "",
-    "inicio":     "2025-08-01",
-    "fin":        "2027-07-31",
-    "valor_inicial": 90000,
-    "cada_meses": 3,
-    "indice":     "IPC (INDEC) nivel general",
-}
+# se avisa cuando sale el IPC del ajuste. Un contrato por inquilino, en orden; `_cochera(p)` da el
+# que corre en el mes p.
+COCHERAS = [
+    {"inmueble":   "Cochera Humberto Primo 2031",
+     "inquilino":  "Marcelo Kisielewicz (5F)",
+     "inicio":     "2025-08-01",
+     "fin":        "2026-12-31",   # se fue a fin de 2026 (contrato original hasta 31/7/2027)
+     "valor_inicial": 90000,
+     "cada_meses": 3,
+     "indice":     "IPC (INDEC) nivel general"},
+    # Desde 1/1/2027 (mail de Pablo a la administración del 5/12/2026). $130.000 = $127.519,65 de
+    # nov-26 + inflación nov-dic estimada (REM). Mismas condiciones: IPC trimestral, 1er ajuste abr-27.
+    {"inmueble":   "Cochera Humberto Primo 2031",
+     "inquilino":  "Carlos Pochettino y Raquel Montalvao (3E)",
+     "inicio":     "2027-01-01",
+     "fin":        "2028-12-31",
+     "valor_inicial": 130000,
+     "cada_meses": 3,
+     "indice":     "IPC (INDEC) nivel general"},
+]
+
+
+def _cochera(p: str) -> dict:
+    """Contrato de la cochera que corre en el mes 'YYYYMM' (el último que ya empezó)."""
+    vigente = COCHERAS[0]
+    for c in COCHERAS:
+        if c["inicio"][:4] + c["inicio"][5:7] <= p:
+            vigente = c
+    return vigente
+
+
+def _cochera_proxima(p: str):
+    """Contrato de cochera que todavía no empezó (para mostrarlo antes de que arranque)."""
+    return next((c for c in COCHERAS if c["inicio"][:4] + c["inicio"][5:7] > p), None)
+
+
 IPC_SERIE = "148.3_INIVELNAL_DICI_M_26"
 MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
          "Septiembre", "Octubre", "Noviembre", "Diciembre"]
@@ -128,7 +154,8 @@ def _ipc_que_falta(ipc: dict, fuentes: dict) -> list:
     """Meses del próximo ajuste pendiente cuyo IPC ya debería estar publicado y no está (o está
     estimado desde un %)."""
     falta = set()
-    for contrato in (CONTRATO, COCHERA):
+    hoy = _hoy()
+    for contrato in (CONTRATO, _cochera(f"{hoy.year}{hoy.month:02d}")):
         falta.update(_ipc_que_falta_de(ipc, fuentes, contrato))
     return sorted(falta)
 
@@ -370,11 +397,13 @@ async def humberto_estado():
     for a in ajustes:
         if a["periodo"] <= actual:
             vigente = a
-    aj_cochera = _cronograma(ipc, COCHERA)
-    cochera = {"contrato": COCHERA, "ajustes": aj_cochera,
-               "valor_vigente": _valor_de(actual, aj_cochera, COCHERA),
-               "ajuste_vigente": next((a for a in reversed(aj_cochera) if a["periodo"] <= actual), None)}
-    return {"cochera": cochera, "contrato": CONTRATO, "ajustes": ajustes, "meses": meses, "actual": actual,
+    def _info_cochera(co):
+        aj = _cronograma(ipc, co)
+        return {"contrato": co, "ajustes": aj, "valor_vigente": _valor_de(actual, aj, co),
+                "ajuste_vigente": next((a for a in reversed(aj) if a["periodo"] <= actual), None)}
+    cochera = _info_cochera(_cochera(actual))
+    prox = _cochera_proxima(actual)
+    return {"cochera": cochera, "cochera_proxima": _info_cochera(prox) if prox else None, "contrato": CONTRATO, "ajustes": ajustes, "meses": meses, "actual": actual,
             "valor_vigente": _valor_de(actual, ajustes), "ajuste_vigente": vigente,
             "ipc_ultimo": _mes_txt(max(ipc)) if ipc else None, "ipc_error": ipc_error,
             "ipc_busqueda": _ipc_estado["busqueda"],
@@ -627,7 +656,7 @@ async def runner_ipc(request: Request):
         avisos = []
         # La marca de "avisado" del depto es el período a secas (así quedaron las de 2026); la de la
         # cochera lleva prefijo. La cochera no se factura: se asume que pagó el valor anterior.
-        for contrato, marca, factura in ((CONTRATO, actual, True), (COCHERA, f"cochera-{actual}", False)):
+        for contrato, marca, factura in ((CONTRATO, actual, True), (_cochera(actual), f"cochera-{actual}", False)):
             aj = next((a for a in _cronograma(ipc, contrato) if a["periodo"] == actual), None)
             exacto = aj and all(fuentes.get(_mas_meses(actual, -k)) in FUENTES_INDICE for k in (4, 3, 2, 1))
             if not aj or aj["estado"] != "aplicado" or not exacto:
